@@ -1,0 +1,40 @@
+import { BabyName } from './types';
+
+export const GENDER_LABELS: Record<string, string> = {
+  boy: '男の子',
+  girl: '女の子',
+  unisex: 'どちらでも',
+};
+
+export const SEED_NAMES: Omit<BabyName, 'id'>[] = [
+  { name: '陽向', reading: 'ひなた', gender: 'boy', stroke_count: 18, sound_count: 3 },
+  { name: '結衣', reading: 'ゆい', gender: 'girl', stroke_count: 18, sound_count: 2 },
+  { name: '蒼', reading: 'あおい', gender: 'unisex', stroke_count: 16, sound_count: 3 },
+  { name: '凛', reading: 'りん', gender: 'unisex', stroke_count: 15, sound_count: 2 },
+  { name: '悠真', reading: 'ゆうま', gender: 'boy', stroke_count: 21, sound_count: 3 },
+  { name: '咲良', reading: 'さくら', gender: 'girl', stroke_count: 17, sound_count: 3 },
+  { name: '蓮', reading: 'れん', gender: 'boy', stroke_count: 13, sound_count: 2 },
+  { name: '陽菜', reading: 'ひな', gender: 'girl', stroke_count: 23, sound_count: 2 },
+  { name: '颯太', reading: 'そうた', gender: 'boy', stroke_count: 18, sound_count: 3 },
+  { name: '美月', reading: 'みつき', gender: 'girl', stroke_count: 13, sound_count: 3 },
+  { name: '大和', reading: 'やまと', gender: 'boy', stroke_count: 11, sound_count: 3 },
+  { name: '心春', reading: 'こはる', gender: 'girl', stroke_count: 13, sound_count: 3 },
+  { name: '樹', reading: 'いつき', gender: 'boy', stroke_count: 16, sound_count: 3 },
+  { name: '紬', reading: 'つむぎ', gender: 'girl', stroke_count: 11, sound_count: 3 },
+  { name: '奏太', reading: 'かなた', gender: 'boy', stroke_count: 13, sound_count: 3 },
+  { name: '莉子', reading: 'りこ', gender: 'girl', stroke_count: 13, sound_count: 2 },
+  { name: '航', reading: 'わたる', gender: 'boy', stroke_count: 10, sound_count: 3 },
+  { name: '楓', reading: 'かえで', gender: 'unisex', stroke_count: 13, sound_count: 3 },
+  { name: '陸', reading: 'りく', gender: 'boy', stroke_count: 11, sound_count: 2 },
+  { name: '琴音', reading: 'ことね', gender: 'girl', stroke_count: 21, sound_count: 3 },
+  { name: '湊', reading: 'みなと', gender: 'boy', stroke_count: 11, sound_count: 3 },
+  { name: '芽依', reading: 'めい', gender: 'girl', stroke_count: 16, sound_count: 2 },
+  { name: '悠人', reading: 'ゆうと', gender: 'boy', stroke_count: 13, sound_count: 3 },
+  { name: '彩花', reading: 'あやか', gender: 'girl', stroke_count: 18, sound_count: 3 },
+  { name: '健太', reading: 'けんた', gender: 'boy', stroke_count: 15, sound_count: 3 },
+  { name: '詩織', reading: 'しおり', gender: 'girl', stroke_count: 30, sound_count: 3 },
+  { name: '大翔', reading: 'ひろと', gender: 'boy', stroke_count: 15, sound_count: 3 },
+  { name: '愛莉', reading: 'あいり', gender: 'girl', stroke_count: 23, sound_count: 3 },
+  { name: '颯', reading: 'はやて', gender: 'boy', stroke_count: 14, sound_count: 3 },
+  { name: '花音', reading: 'かのん', gender: 'girl', stroke_count: 16, sound_count: 3 },
+];
