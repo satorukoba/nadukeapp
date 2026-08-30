@@ -20,9 +20,9 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
 }
 
 export default function TabsLayout() {
-  const { session } = useAuth();
+  const { session, isGuest } = useAuth();
 
-  if (!session) {
+  if (!session && !isGuest) {
     return <Redirect href="/(auth)/login" />;
   }
 
@@ -55,6 +55,7 @@ export default function TabsLayout() {
         name="pair"
         options={{
           title: 'ペア',
+          href: isGuest ? null : undefined,
           tabBarIcon: ({ focused }) => <TabIcon label="pair" focused={focused} />,
         }}
       />

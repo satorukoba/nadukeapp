@@ -24,3 +24,19 @@ export function formatStrokeCount(count: number | null | undefined): string {
 export function formatSoundCount(count: number | null | undefined): string {
   return count != null ? `${count}音` : '—';
 }
+
+/** 漢字表記の文字数（名前データ投入時の目安） */
+export function countKanjiChars(name: string): number {
+  return [...name.normalize('NFKC')].length;
+}
+
+export function formatKanjiCount(count: number | null | undefined): string {
+  return count != null ? `${count}字` : '—';
+}
+
+/** 1 / 2 / 3+ の表示用ラベル */
+export function formatKanjiCountBucket(count: number | null | undefined): string {
+  if (count == null) return '—';
+  if (count >= 3) return '3文字以上';
+  return `${count}文字`;
+}

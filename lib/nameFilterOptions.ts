@@ -3,10 +3,12 @@ import { supabase } from './supabase';
 export async function fetchNameFilterOptions(): Promise<{
   strokeCounts: number[];
   soundCounts: number[];
+  kanjiCounts: number[];
 }> {
-  const [strokeResult, soundResult] = await Promise.all([
+  const [strokeResult, soundResult, kanjiResult] = await Promise.all([
     supabase.from('names').select('stroke_count'),
     supabase.from('names').select('sound_count'),
+    supabase.from('names').select('kanji_count'),
   ]);
 
   const strokeCounts = uniqueSorted(
@@ -15,8 +17,11 @@ export async function fetchNameFilterOptions(): Promise<{
   const soundCounts = uniqueSorted(
     (soundResult.data ?? []).map((row) => row.sound_count).filter(isNumber),
   );
+  const kanjiCounts = uniqueSorted(
+    (kanjiResult.data ?? []).map((row) => row.kanji_count).filter(isNumber),
+  );
 
-  return { strokeCounts, soundCounts };
+  return { strokeCounts, soundCounts, kanjiCounts };
 }
 
 function isNumber(value: unknown): value is number {

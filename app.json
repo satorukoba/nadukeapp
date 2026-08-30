@@ -39,7 +39,8 @@
         {
           "cameraPermission": "パートナーとつながるためにカメラを使います"
         }
-      ]
+      ],
+      "expo-sharing"
     ]
   }
 }

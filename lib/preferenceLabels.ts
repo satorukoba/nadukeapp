@@ -1,6 +1,7 @@
-import { formatSoundCount, formatStrokeCount } from './nameMetrics';
+import { formatKanjiCountBucket, formatSoundCount, formatStrokeCount } from './nameMetrics';
+import { normalizeIncludedKanji } from './nameFilters';
 import { GENDER_LABELS } from './names';
-import { PreferredGender, Profile } from './types';
+import { PreferredGender, PreferredKanjiCount, Profile } from './types';
 import { colors } from './theme';
 
 export const PREFERRED_GENDER_LABELS: Record<PreferredGender, string> = {
@@ -19,8 +20,21 @@ export const PREFERRED_GENDER_OPTIONS: {
   { value: 'any', emoji: '◎', accent: colors.primary },
 ];
 
+export const PREFERRED_KANJI_COUNT_LABELS: Record<PreferredKanjiCount, string> = {
+  1: '1文字',
+  2: '2文字',
+  3: '3文字以上',
+};
+
 export function formatNamePreferencesSummary(
-  prefs: Pick<Profile, 'preferred_gender' | 'preferred_stroke_count' | 'preferred_sound_count'>,
+  prefs: Pick<
+    Profile,
+    | 'preferred_gender'
+    | 'preferred_stroke_count'
+    | 'preferred_sound_count'
+    | 'preferred_kanji_count'
+    | 'preferred_included_kanji'
+  >,
 ): string {
   if (!prefs.preferred_gender) return '未設定';
 
@@ -31,6 +45,17 @@ export function formatNamePreferencesSummary(
   }
   if (prefs.preferred_sound_count != null) {
     parts.push(formatSoundCount(prefs.preferred_sound_count));
+  }
+  if (prefs.preferred_kanji_count != null) {
+    parts.push(
+      prefs.preferred_kanji_count === 3
+        ? formatKanjiCountBucket(3)
+        : PREFERRED_KANJI_COUNT_LABELS[prefs.preferred_kanji_count],
+    );
+  }
+  const included = normalizeIncludedKanji(prefs.preferred_included_kanji);
+  if (included) {
+    parts.push(`「${[...included].join('・')}」を含む`);
   }
 
   return parts.join(' · ');

@@ -1,14 +1,17 @@
-import React, { forwardRef, useCallback, useImperativeHandle } from 'react';
+import React, { forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react';
 import { Dimensions, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
   Easing,
   Extrapolation,
   interpolate,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
+  withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -16,16 +19,19 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BabyName } from '../lib/types';
 import { GENDER_LABELS } from '../lib/names';
-import { formatSoundCount, formatStrokeCount } from '../lib/nameMetrics';
+import { formatSoundCount, formatStrokeCount, formatKanjiCount } from '../lib/nameMetrics';
 import { colors, radius, spacing, typography } from '../lib/theme';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = SCREEN_WIDTH - 48;
 const SWIPE_THRESHOLD = SCREEN_WIDTH * 0.25;
 const EXIT_DURATION = 420;
+const DEMO_SWIPE = SWIPE_THRESHOLD * 0.88;
 
 export interface SwipeCardRef {
   swipe: (liked: boolean) => void;
+  playDemo: () => Promise<void>;
+  cancelDemo: () => void;
 }
 
 interface SwipeCardProps {
@@ -41,6 +47,8 @@ export const SwipeCard = forwardRef<SwipeCardRef, SwipeCardProps>(function Swipe
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const isExiting = useSharedValue(false);
+  const [demoRunning, setDemoRunning] = useState(false);
+  const demoResolveRef = useRef<(() => void) | null>(null);
 
   const handleSwipeComplete = useCallback(
     (liked: boolean) => {
@@ -70,12 +78,75 @@ export const SwipeCard = forwardRef<SwipeCardRef, SwipeCardProps>(function Swipe
     [handleSwipeComplete, isExiting, translateX],
   );
 
+  const finishDemo = useCallback(() => {
+    setDemoRunning(false);
+    demoResolveRef.current?.();
+    demoResolveRef.current = null;
+  }, []);
+
+  const cancelDemo = useCallback(() => {
+    if (!demoRunning) return;
+
+    cancelAnimation(translateX);
+    cancelAnimation(translateY);
+    translateX.value = withSpring(0, { damping: 18, stiffness: 190 });
+    translateY.value = withSpring(0, { damping: 18, stiffness: 190 });
+    finishDemo();
+  }, [demoRunning, finishDemo, translateX, translateY]);
+
+  const playDemo = useCallback((): Promise<void> => {
+    if (isExiting.value || demoRunning) {
+      return Promise.resolve();
+    }
+
+    setDemoRunning(true);
+    translateY.value = 0;
+
+    return new Promise<void>((resolve) => {
+      demoResolveRef.current = resolve;
+
+      const complete = () => {
+        finishDemo();
+      };
+
+      const nudgeRight = () => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      };
+
+      const nudgeLeft = () => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      };
+
+      runOnJS(nudgeRight)();
+
+      translateX.value = withSequence(
+        withTiming(DEMO_SWIPE, { duration: 520, easing: Easing.out(Easing.cubic) }),
+        withDelay(560, withTiming(DEMO_SWIPE, { duration: 0 })),
+        withSpring(0, { damping: 18, stiffness: 190 }),
+        withDelay(380, withTiming(0, { duration: 0 }, (finished) => {
+          if (finished) {
+            runOnJS(nudgeLeft)();
+          }
+        })),
+        withTiming(-DEMO_SWIPE, { duration: 520, easing: Easing.out(Easing.cubic) }),
+        withDelay(560, withTiming(-DEMO_SWIPE, { duration: 0 })),
+        withSpring(0, { damping: 18, stiffness: 190 }, (finished) => {
+          if (finished) {
+            runOnJS(complete)();
+          }
+        }),
+      );
+    });
+  }, [demoRunning, finishDemo, isExiting, translateX, translateY]);
+
   useImperativeHandle(ref, () => ({
     swipe: flyAway,
+    playDemo,
+    cancelDemo,
   }));
 
   const pan = Gesture.Pan()
-    .enabled(isTop)
+    .enabled(isTop && !demoRunning)
     .onUpdate((event) => {
       if (isExiting.value) return;
       translateX.value = event.translationX;
@@ -178,6 +249,11 @@ export const SwipeCard = forwardRef<SwipeCardRef, SwipeCardProps>(function Swipe
             <View style={styles.metricItem}>
               <Text style={styles.metricLabel}>音数</Text>
               <Text style={styles.metricValue}>{formatSoundCount(name.sound_count)}</Text>
+            </View>
+            <View style={styles.metricDivider} />
+            <View style={styles.metricItem}>
+              <Text style={styles.metricLabel}>字数</Text>
+              <Text style={styles.metricValue}>{formatKanjiCount(name.kanji_count)}</Text>
             </View>
           </View>
 
@@ -313,7 +389,7 @@ const styles = StyleSheet.create({
   },
   metricValue: {
     fontFamily: 'NotoSansJP_500Medium',
-    fontSize: 22,
+    fontSize: 20,
     color: colors.text,
     fontWeight: '600',
   },

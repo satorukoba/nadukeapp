@@ -9,9 +9,9 @@ import { profileToNamePreferences } from '../../lib/nameFilters';
 import { colors, spacing } from '../../lib/theme';
 
 export default function PreferencesScreen() {
-  const { session, profile, updateNamePreferences } = useAuth();
+  const { session, profile, isGuest, updateNamePreferences } = useAuth();
 
-  if (!session) {
+  if (!session && !isGuest) {
     return <Redirect href="/(auth)/login" />;
   }
 

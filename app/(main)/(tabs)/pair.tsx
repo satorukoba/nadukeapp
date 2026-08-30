@@ -17,12 +17,13 @@ import { Input } from '../../../components/ui/Input';
 import { useAuth } from '../../../contexts/AuthContext';
 import { notify } from '../../../lib/alert';
 import { isValidPairCode } from '../../../lib/pairCode';
+import { sharePairCode, sharePairCodeToLine } from '../../../lib/pairShare';
 import { colors, radius, spacing, typography } from '../../../lib/theme';
 
 type JoinMode = 'id' | 'qr';
 
 export default function PairScreen() {
-  const { session, profile, couple, partner, createCouple, joinCouple, refreshProfile } = useAuth();
+  const { session, profile, couple, partner, isGuest, createCouple, joinCouple, refreshProfile } = useAuth();
   const [inviteCode, setInviteCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [joinMode, setJoinMode] = useState<JoinMode>('id');
@@ -75,6 +76,28 @@ export default function PairScreen() {
     }
   }, [inviteCode, couple]);
 
+  const shareToLine = useCallback(async () => {
+    const code = inviteCode || couple?.invite_code;
+    if (!code) return;
+    try {
+      await sharePairCodeToLine(code);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : '共有に失敗しました';
+      notify('エラー', message);
+    }
+  }, [inviteCode, couple]);
+
+  const shareOther = useCallback(async () => {
+    const code = inviteCode || couple?.invite_code;
+    if (!code) return;
+    try {
+      await sharePairCode(code);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : '共有に失敗しました';
+      notify('エラー', message);
+    }
+  }, [inviteCode, couple]);
+
   const handleScan = useCallback(
     (code: string) => {
       setJoinCode(code);
@@ -83,8 +106,12 @@ export default function PairScreen() {
     [handleJoin],
   );
 
-  if (!session) {
+  if (!session && !isGuest) {
     return <Redirect href="/(auth)/login" />;
+  }
+
+  if (isGuest) {
+    return <Redirect href="/(main)/(tabs)/profile" />;
   }
 
   const isPaired = couple?.user2_id != null;
@@ -119,7 +146,11 @@ export default function PairScreen() {
               <Text style={styles.codeLabel}>ペアID</Text>
               <Text style={styles.codeText}>{currentCode}</Text>
             </View>
-            <Button title="コピーする" onPress={copyCode} variant="secondary" />
+            <View style={styles.shareActions}>
+              <Button title="LINEで送る" onPress={shareToLine} />
+              <Button title="ほかの方法で共有" onPress={shareOther} variant="secondary" />
+              <Button title="コピーする" onPress={copyCode} variant="ghost" />
+            </View>
           </View>
         ) : (
           <View style={styles.section}>
@@ -331,6 +362,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.primary,
     letterSpacing: 8,
+  },
+  shareActions: {
+    width: '100%',
+    gap: spacing.sm,
   },
   codeInput: {
     textAlign: 'center',

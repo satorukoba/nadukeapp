@@ -1,5 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Session, User } from '@supabase/supabase-js';
+import {
+  disableGuestMode,
+  enableGuestMode,
+  getGuestId,
+  getGuestProfile,
+  isGuestModeEnabled,
+  migrateGuestDataToUser,
+  saveGuestProfile,
+  type GuestProfile,
+} from '../lib/guestStorage';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { Couple, NamePreferences, Profile } from '../lib/types';
 
@@ -10,9 +20,13 @@ interface AuthContextValue {
   couple: Couple | null;
   partner: Profile | null;
   loading: boolean;
+  isGuest: boolean;
+  /** Logged-in user id or guest id (for local features like word cluster). */
+  activeUserId: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, displayName: string) => Promise<void>;
   signOut: () => Promise<void>;
+  enterGuestMode: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   updateNamePreferences: (prefs: NamePreferences) => Promise<void>;
   createCouple: () => Promise<string>;
@@ -30,12 +44,28 @@ function generateInviteCode(): string {
   return code;
 }
 
+function buildGuestProfile(userId: string, prefs: GuestProfile | null): Profile {
+  return {
+    id: userId,
+    display_name: prefs?.display_name ?? 'ゲスト',
+    couple_id: null,
+    preferred_gender: prefs?.preferred_gender ?? null,
+    preferred_stroke_count: prefs?.preferred_stroke_count ?? null,
+    preferred_sound_count: prefs?.preferred_sound_count ?? null,
+    preferred_kanji_count: prefs?.preferred_kanji_count ?? null,
+    preferred_included_kanji: prefs?.preferred_included_kanji ?? null,
+    created_at: '',
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [couple, setCouple] = useState<Couple | null>(null);
   const [partner, setPartner] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isGuest, setIsGuest] = useState(false);
+  const [guestId, setGuestId] = useState<string | null>(null);
 
   const loadProfileData = useCallback(async (userId: string) => {
     const { data: profileData, error } = await supabase
@@ -84,61 +114,149 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const loadGuestState = useCallback(async () => {
+    const enabled = await isGuestModeEnabled();
+    if (!enabled) {
+      setIsGuest(false);
+      setGuestId(null);
+      return false;
+    }
+
+    const id = await getGuestId();
+    if (!id) {
+      await disableGuestMode();
+      setIsGuest(false);
+      setGuestId(null);
+      return false;
+    }
+
+    const guestProfile = await getGuestProfile();
+    setIsGuest(true);
+    setGuestId(id);
+    setProfile(buildGuestProfile(id, guestProfile));
+    setCouple(null);
+    setPartner(null);
+    return true;
+  }, []);
+
   useEffect(() => {
     if (!isSupabaseConfigured) {
-      setLoading(false);
+      void loadGuestState().finally(() => setLoading(false));
       return;
     }
 
-    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
+    void (async () => {
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
       setSession(currentSession);
+
       if (currentSession?.user) {
-        loadProfileData(currentSession.user.id).finally(() => setLoading(false));
+        await loadProfileData(currentSession.user.id);
       } else {
-        setLoading(false);
+        await loadGuestState();
       }
-    });
+
+      setLoading(false);
+    })();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
       if (newSession?.user) {
-        loadProfileData(newSession.user.id);
+        setIsGuest(false);
+        setGuestId(null);
+        void loadProfileData(newSession.user.id);
       } else {
-        setProfile(null);
-        setCouple(null);
-        setPartner(null);
+        void loadGuestState().then((guest) => {
+          if (!guest) {
+            setProfile(null);
+            setCouple(null);
+            setPartner(null);
+          }
+        });
       }
     });
 
     return () => subscription.unsubscribe();
-  }, [loadProfileData]);
+  }, [loadProfileData, loadGuestState]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw error;
+  const migrateGuestIfNeeded = useCallback(async (userId: string) => {
+    const wasGuest = await isGuestModeEnabled();
+    if (!wasGuest) return;
+
+    await migrateGuestDataToUser(userId);
+    setIsGuest(false);
+    setGuestId(null);
   }, []);
 
+  const signIn = useCallback(async (email: string, password: string) => {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    if (data.user) {
+      await migrateGuestIfNeeded(data.user.id);
+      await loadProfileData(data.user.id);
+    }
+  }, [migrateGuestIfNeeded, loadProfileData]);
+
   const signUp = useCallback(async (email: string, password: string, displayName: string) => {
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: { data: { display_name: displayName } },
     });
     if (error) throw error;
-  }, []);
+    if (data.user) {
+      await migrateGuestIfNeeded(data.user.id);
+      await loadProfileData(data.user.id);
+    }
+  }, [migrateGuestIfNeeded, loadProfileData]);
 
   const signOut = useCallback(async () => {
+    if (isGuest) {
+      await disableGuestMode();
+      setIsGuest(false);
+      setGuestId(null);
+      setProfile(null);
+      setCouple(null);
+      setPartner(null);
+      return;
+    }
+
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
+  }, [isGuest]);
+
+  const enterGuestMode = useCallback(async () => {
+    const id = await enableGuestMode();
+    setIsGuest(true);
+    setGuestId(id);
+    setSession(null);
+    setCouple(null);
+    setPartner(null);
+    const guestProfile = await getGuestProfile();
+    setProfile(buildGuestProfile(id, guestProfile));
   }, []);
 
   const refreshProfile = useCallback(async () => {
     if (session?.user) {
       await loadProfileData(session.user.id);
+      return;
     }
-  }, [session, loadProfileData]);
+    if (isGuest && guestId) {
+      const guestProfile = await getGuestProfile();
+      setProfile(buildGuestProfile(guestId, guestProfile));
+    }
+  }, [session, isGuest, guestId, loadProfileData]);
 
   const updateNamePreferences = useCallback(async (prefs: NamePreferences) => {
+    if (isGuest && guestId) {
+      const guestProfile: GuestProfile = {
+        display_name: 'ゲスト',
+        ...prefs,
+      };
+      await saveGuestProfile(guestProfile);
+      setProfile(buildGuestProfile(guestId, guestProfile));
+      return;
+    }
+
     if (!session?.user) throw new Error('ログインが必要です');
 
     const { error } = await supabase
@@ -147,14 +265,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         preferred_gender: prefs.preferred_gender,
         preferred_stroke_count: prefs.preferred_stroke_count,
         preferred_sound_count: prefs.preferred_sound_count,
+        preferred_kanji_count: prefs.preferred_kanji_count,
+        preferred_included_kanji: prefs.preferred_included_kanji,
       })
       .eq('id', session.user.id);
 
-    if (error) throw error;
+    if (error) throw new Error(error.message);
     await loadProfileData(session.user.id);
-  }, [session, loadProfileData]);
+  }, [isGuest, guestId, session, loadProfileData]);
 
   const createCouple = useCallback(async () => {
+    if (isGuest) throw new Error('ペア機能を使うにはアカウント登録が必要です');
     if (!session?.user) throw new Error('ログインが必要です');
 
     let inviteCode = generateInviteCode();
@@ -187,9 +308,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     throw new Error('ペアIDの生成に失敗しました');
-  }, [session, loadProfileData]);
+  }, [isGuest, session, loadProfileData]);
 
   const joinCouple = useCallback(async (inviteCode: string) => {
+    if (isGuest) throw new Error('ペア機能を使うにはアカウント登録が必要です');
     if (!session?.user) throw new Error('ログインが必要です');
 
     const code = inviteCode.trim().toUpperCase();
@@ -211,7 +333,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     await loadProfileData(session.user.id);
-  }, [session, loadProfileData]);
+  }, [isGuest, session, loadProfileData]);
+
+  const activeUserId = session?.user?.id ?? guestId;
 
   const value = useMemo(
     () => ({
@@ -221,15 +345,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       couple,
       partner,
       loading,
+      isGuest,
+      activeUserId,
       signIn,
       signUp,
       signOut,
+      enterGuestMode,
       refreshProfile,
       updateNamePreferences,
       createCouple,
       joinCouple,
     }),
-    [session, profile, couple, partner, loading, signIn, signUp, signOut, refreshProfile, updateNamePreferences, createCouple, joinCouple],
+    [
+      session,
+      profile,
+      couple,
+      partner,
+      loading,
+      isGuest,
+      activeUserId,
+      signIn,
+      signUp,
+      signOut,
+      enterGuestMode,
+      refreshProfile,
+      updateNamePreferences,
+      createCouple,
+      joinCouple,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -241,4 +384,9 @@ export function useAuth() {
     throw new Error('useAuth must be used within AuthProvider');
   }
   return context;
+}
+
+export function useCanUseApp(): boolean {
+  const { session, isGuest } = useAuth();
+  return Boolean(session) || isGuest;
 }

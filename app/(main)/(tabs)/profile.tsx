@@ -14,21 +14,26 @@ import { formatNamePreferencesSummary } from '../../../lib/preferenceLabels';
 import { colors, radius, spacing, typography } from '../../../lib/theme';
 
 export default function ProfileScreen() {
-  const { session, profile, partner, couple, signOut } = useAuth();
+  const { session, profile, partner, couple, isGuest, signOut } = useAuth();
 
   const handleSignOut = () => {
     confirm(
-      'ログアウト',
-      'ログアウトしますか？',
+      isGuest ? 'ゲストモードを終了' : 'ログアウト',
+      isGuest
+        ? '端末内のゲストデータを削除して終了します。'
+        : 'ログアウトしますか？',
       async () => {
         await signOut();
         router.replace('/(auth)/login');
       },
-      { confirmLabel: 'ログアウト', destructive: true },
+      {
+        confirmLabel: isGuest ? '終了する' : 'ログアウト',
+        destructive: true,
+      },
     );
   };
 
-  if (!session) {
+  if (!session && !isGuest) {
     return <Redirect href="/(auth)/login" />;
   }
 
@@ -46,8 +51,27 @@ export default function ProfileScreen() {
             </Text>
           </View>
           <Text style={styles.displayName}>{profile?.display_name}</Text>
-          <Text style={styles.email}>{session.user.email}</Text>
+          {isGuest ? (
+            <Text style={styles.guestBadge}>ゲストモード</Text>
+          ) : (
+            <Text style={styles.email}>{session?.user.email}</Text>
+          )}
         </View>
+
+        {isGuest && (
+          <View style={styles.guestNotice}>
+            <Text style={styles.guestNoticeTitle}>端末内だけで保存中</Text>
+            <Text style={styles.guestNoticeText}>
+              好き・イマイチの記録はこの端末にのみ保存されています。アプリを削除するとデータも消えます。
+            </Text>
+            <Button
+              title="アカウントを作成 / ログイン"
+              onPress={() => router.replace('/(auth)/login')}
+              variant="secondary"
+              style={styles.guestCta}
+            />
+          </View>
+        )}
 
         <View style={styles.infoSection}>
           <Text style={styles.infoLabel}>探している条件</Text>
@@ -65,29 +89,31 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        <View style={styles.infoSection}>
-          <Text style={styles.infoLabel}>ペア状態</Text>
-          <View style={styles.infoCard}>
-            {couple?.user2_id ? (
-              <>
-                <Text style={styles.infoValue}>
-                  {profile?.display_name} × {partner?.display_name}
-                </Text>
-                <Text style={styles.infoSub}>ペア成立中</Text>
-              </>
-            ) : couple ? (
-              <>
-                <Text style={styles.infoValue}>パートナー待ち</Text>
-                <Text style={styles.infoSub}>ペアID: {couple.invite_code}</Text>
-              </>
-            ) : (
-              <>
-                <Text style={styles.infoValue}>未設定</Text>
-                <Text style={styles.infoSub}>ペアタブから設定できます</Text>
-              </>
-            )}
+        {!isGuest && (
+          <View style={styles.infoSection}>
+            <Text style={styles.infoLabel}>ペア状態</Text>
+            <View style={styles.infoCard}>
+              {couple?.user2_id ? (
+                <>
+                  <Text style={styles.infoValue}>
+                    {profile?.display_name} × {partner?.display_name}
+                  </Text>
+                  <Text style={styles.infoSub}>ペア成立中</Text>
+                </>
+              ) : couple ? (
+                <>
+                  <Text style={styles.infoValue}>パートナー待ち</Text>
+                  <Text style={styles.infoSub}>ペアID: {couple.invite_code}</Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.infoValue}>未設定</Text>
+                  <Text style={styles.infoSub}>ペアタブから設定できます</Text>
+                </>
+              )}
+            </View>
           </View>
-        </View>
+        )}
 
         <View style={styles.aboutSection}>
           <Text style={styles.aboutTitle}>このアプリについて</Text>
@@ -99,7 +125,7 @@ export default function ProfileScreen() {
         </View>
 
         <Button
-          title="ログアウト"
+          title={isGuest ? 'ゲストモードを終了' : 'ログアウト'}
           onPress={handleSignOut}
           variant="secondary"
           style={styles.logoutButton}
@@ -161,6 +187,35 @@ const styles = StyleSheet.create({
   email: {
     ...typography.caption,
     color: colors.textMuted,
+    marginTop: spacing.xs,
+  },
+  guestBadge: {
+    ...typography.caption,
+    color: colors.primary,
+    marginTop: spacing.xs,
+    fontWeight: '600',
+    letterSpacing: 1,
+  },
+  guestNotice: {
+    backgroundColor: colors.primaryLight + '18',
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.primaryLight + '40',
+    marginBottom: spacing.lg,
+  },
+  guestNoticeTitle: {
+    ...typography.subtitle,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  guestNoticeText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    lineHeight: 22,
+  },
+  guestCta: {
     marginTop: spacing.xs,
   },
   infoSection: {

@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { colors } from '../lib/theme';
 
 export default function Index() {
-  const { session, profile, loading } = useAuth();
+  const { session, profile, loading, isGuest } = useAuth();
 
   if (loading) {
     return (
@@ -14,7 +14,7 @@ export default function Index() {
     );
   }
 
-  if (!session) {
+  if (!session && !isGuest) {
     return <Redirect href="/(auth)/login" />;
   }
 

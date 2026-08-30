@@ -1,5 +1,7 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AppState,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -19,8 +21,30 @@ interface PairQrScannerProps {
 }
 
 export function PairQrScanner({ visible, onClose, onScan }: PairQrScannerProps) {
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+
+  useEffect(() => {
+    if (!visible) {
+      setScanned(false);
+      return;
+    }
+
+    void getPermission();
+  }, [visible, getPermission]);
+
+  useEffect(() => {
+    if (!visible) return;
+
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void getPermission();
+      }
+    });
+
+    return () => sub.remove();
+  }, [visible, getPermission]);
 
   const handleScan = useCallback(
     ({ data }: { data: string }) => {
@@ -41,6 +65,24 @@ export function PairQrScanner({ visible, onClose, onScan }: PairQrScannerProps) 
     onClose();
   };
 
+  const handleAllow = async () => {
+    // 一度拒否すると OS はダイアログを再表示しない。設定アプリへ誘導する。
+    if (permission && !permission.granted && permission.canAskAgain === false) {
+      await Linking.openSettings();
+      return;
+    }
+
+    setRequesting(true);
+    try {
+      const result = await requestPermission();
+      if (!result.granted && result.canAskAgain === false) {
+        await Linking.openSettings();
+      }
+    } finally {
+      setRequesting(false);
+    }
+  };
+
   if (Platform.OS === 'web') {
     return (
       <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
@@ -58,14 +100,27 @@ export function PairQrScanner({ visible, onClose, onScan }: PairQrScannerProps) 
     );
   }
 
+  const needsSettings = Boolean(
+    permission && !permission.granted && permission.canAskAgain === false,
+  );
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={handleClose}>
       <View style={styles.container}>
         {!permission?.granted ? (
           <View style={styles.center}>
             <Text style={styles.title}>カメラへのアクセスが必要です</Text>
-            <Text style={styles.text}>QRコードを読み取るために、カメラを使用します。</Text>
-            <Button title="許可する" onPress={requestPermission} style={styles.action} />
+            <Text style={styles.text}>
+              {needsSettings
+                ? 'カメラがオフになっています。設定アプリからカメラの使用を許可してください。'
+                : 'QRコードを読み取るために、カメラを使用します。'}
+            </Text>
+            <Button
+              title={needsSettings ? '設定を開く' : '許可する'}
+              onPress={handleAllow}
+              loading={requesting}
+              style={styles.action}
+            />
             <Button title="キャンセル" onPress={handleClose} variant="ghost" />
           </View>
         ) : (

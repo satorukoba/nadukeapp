@@ -1,11 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from './ui/Button';
+import { Input } from './ui/Input';
 import { Select, SelectOption } from './ui/Select';
+import { normalizeIncludedKanji } from '../lib/nameFilters';
 import { fetchNameFilterOptions } from '../lib/nameFilterOptions';
 import { formatSoundCount, formatStrokeCount } from '../lib/nameMetrics';
-import { PREFERRED_GENDER_LABELS, PREFERRED_GENDER_OPTIONS } from '../lib/preferenceLabels';
-import { NamePreferences, PreferredGender } from '../lib/types';
+import {
+  PREFERRED_GENDER_LABELS,
+  PREFERRED_GENDER_OPTIONS,
+  PREFERRED_KANJI_COUNT_LABELS,
+} from '../lib/preferenceLabels';
+import { NamePreferences, PreferredGender, PreferredKanjiCount } from '../lib/types';
 import { colors, radius, spacing, typography } from '../lib/theme';
 
 const NO_FILTER_OPTION = 'none' as const;
@@ -27,6 +33,12 @@ export function NamePreferencesForm({
   );
   const [soundCount, setSoundCount] = useState<number | null>(
     initial?.preferred_sound_count ?? null,
+  );
+  const [kanjiCount, setKanjiCount] = useState<PreferredKanjiCount | null>(
+    initial?.preferred_kanji_count ?? null,
+  );
+  const [includedKanji, setIncludedKanji] = useState(
+    initial?.preferred_included_kanji ?? '',
   );
   const [loading, setLoading] = useState(false);
   const [optionsLoading, setOptionsLoading] = useState(true);
@@ -65,9 +77,25 @@ export function NamePreferencesForm({
     [soundCounts],
   );
 
+  const kanjiCountOptions = useMemo<SelectOption<PreferredKanjiCount | typeof NO_FILTER_OPTION>[]>(
+    () => [
+      { label: '指定しない', value: NO_FILTER_OPTION },
+      { label: PREFERRED_KANJI_COUNT_LABELS[1], value: 1 },
+      { label: PREFERRED_KANJI_COUNT_LABELS[2], value: 2 },
+      { label: PREFERRED_KANJI_COUNT_LABELS[3], value: 3 },
+    ],
+    [],
+  );
+
   const handleSubmit = async () => {
     if (!gender) {
       setError('性別を選んでください');
+      return;
+    }
+
+    const normalizedKanji = normalizeIncludedKanji(includedKanji);
+    if (includedKanji.trim() && !normalizedKanji) {
+      setError('含める漢字には漢字を入力してください');
       return;
     }
 
@@ -78,6 +106,8 @@ export function NamePreferencesForm({
         preferred_gender: gender,
         preferred_stroke_count: strokeCount,
         preferred_sound_count: soundCount,
+        preferred_kanji_count: kanjiCount,
+        preferred_included_kanji: normalizedKanji || null,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存に失敗しました');
@@ -120,6 +150,13 @@ export function NamePreferencesForm({
       ) : (
         <View style={styles.selectGroup}>
           <Select
+            label="文字数"
+            placeholder="指定しない"
+            options={kanjiCountOptions}
+            value={kanjiCount ?? NO_FILTER_OPTION}
+            onChange={(value) => setKanjiCount(value === NO_FILTER_OPTION ? null : value)}
+          />
+          <Select
             label="画数"
             placeholder="指定しない"
             options={strokeOptions}
@@ -133,6 +170,19 @@ export function NamePreferencesForm({
             value={soundCount ?? NO_FILTER_OPTION}
             onChange={(value) => setSoundCount(value === NO_FILTER_OPTION ? null : value)}
           />
+          <View style={styles.kanjiField}>
+            <Input
+              label="含める漢字"
+              placeholder="例: 陽海（空欄で指定なし）"
+              value={includedKanji}
+              onChangeText={setIncludedKanji}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <Text style={styles.kanjiHint}>
+              入力した漢字のいずれかを含む名前に絞ります
+            </Text>
+          </View>
         </View>
       )}
 
@@ -191,6 +241,14 @@ const styles = StyleSheet.create({
   },
   selectGroup: {
     gap: spacing.md,
+  },
+  kanjiField: {
+    gap: spacing.xs,
+  },
+  kanjiHint: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginLeft: spacing.xs,
   },
   optionsLoader: {
     marginVertical: spacing.md,

@@ -5,16 +5,19 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { LoginHero } from '../../components/LoginHero';
 import { useAuth } from '../../contexts/AuthContext';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { colors, radius, spacing, typography } from '../../lib/theme';
+
+type AuthMode = 'welcome' | 'login' | 'register';
 
 function extractRawMessage(error: unknown): { message: string; status?: number } {
   if (!error) return { message: '' };
@@ -89,19 +92,27 @@ function translateAuthError(error: unknown): string {
 }
 
 export default function LoginScreen() {
-  const { session, signIn, signUp } = useAuth();
-  const [isRegister, setIsRegister] = useState(false);
+  const { session, profile, enterGuestMode, signIn, signUp } = useAuth();
+  const { height: windowHeight } = useWindowDimensions();
+  const [mode, setMode] = useState<AuthMode>('welcome');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const heroHeight = Math.min(Math.round(windowHeight * 0.48), 420);
+  const isRegister = mode === 'register';
+
   useEffect(() => {
     if (session) {
-      router.replace('/(main)/(tabs)/swipe');
+      if (profile?.preferred_gender) {
+        router.replace('/(main)/(tabs)/swipe');
+      } else {
+        router.replace('/onboarding');
+      }
     }
-  }, [session]);
+  }, [session, profile?.preferred_gender]);
 
   const handleSubmit = async () => {
     setErrorMsg('');
@@ -123,10 +134,22 @@ export default function LoginScreen() {
       } else {
         await signIn(email, password);
       }
-      // On success the session effect above handles navigation.
     } catch (error: unknown) {
       console.log('[auth error]', error);
       setErrorMsg(translateAuthError(error));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGuestStart = async () => {
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      await enterGuestMode();
+      router.replace('/onboarding');
+    } catch (error: unknown) {
+      setErrorMsg(error instanceof Error ? error.message : 'ゲストモードの開始に失敗しました');
     } finally {
       setLoading(false);
     }
@@ -136,7 +159,7 @@ export default function LoginScreen() {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.setupContainer}>
-          <Text style={styles.logo}>名付け</Text>
+          <Text style={styles.logoDark}>名付け</Text>
           <Text style={styles.setupTitle}>セットアップが必要です</Text>
           <Text style={styles.setupText}>
             Supabase の環境変数を設定してください。{'\n'}
@@ -148,75 +171,116 @@ export default function LoginScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <LinearGradient colors={['#FAF8F5', '#F0EBE3']} style={styles.gradient}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.flex}
+    <View style={styles.container}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.flex}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
         >
-          <ScrollView
-            contentContainerStyle={styles.scroll}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={styles.header}>
-              <Text style={styles.logo}>名付け</Text>
-              <Text style={styles.tagline}>ふたりで、大切な名前を。</Text>
-            </View>
+          <LoginHero height={heroHeight} />
 
-            <View style={styles.form}>
-              {isRegister && (
-                <Input
-                  label="お名前"
-                  placeholder="たろう"
-                  value={displayName}
-                  onChangeText={setDisplayName}
-                  autoComplete="name"
-                />
-              )}
-              <Input
-                label="メールアドレス"
-                placeholder="email@example.com"
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                autoComplete="email"
-              />
-              <Input
-                label="パスワード"
-                placeholder="8文字以上"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                autoComplete={isRegister ? 'new-password' : 'current-password'}
-              />
+          <View style={styles.formPanel}>
+            {mode === 'welcome' ? (
+              <>
+                <Text style={styles.formTitle}>名付け</Text>
+                <Text style={styles.formSubtitle}>
+                  ふたりで赤ちゃんの名前を選ぶアプリ
+                </Text>
 
-              {errorMsg !== '' && (
-                <View style={styles.errorBanner}>
-                  <Text style={styles.errorText}>{errorMsg}</Text>
+                <View style={styles.form}>
+                  <Button
+                    title="新規登録"
+                    onPress={() => {
+                      setErrorMsg('');
+                      setMode('register');
+                    }}
+                    style={styles.primaryAction}
+                  />
+                  <Button
+                    title="ログイン"
+                    onPress={() => {
+                      setErrorMsg('');
+                      setMode('login');
+                    }}
+                    variant="secondary"
+                  />
+                  <Button
+                    title="ゲストで始める"
+                    onPress={() => void handleGuestStart()}
+                    variant="ghost"
+                    loading={loading}
+                  />
+                  <Text style={styles.guestHint}>
+                    ゲストモードでは端末内だけで好き・イマイチを記録します。ペア機能は使えません。
+                  </Text>
                 </View>
-              )}
+              </>
+            ) : (
+              <>
+                <Text style={styles.formTitle}>
+                  {isRegister ? 'はじめる' : 'おかえりなさい'}
+                </Text>
 
-              <Button
-                title={isRegister ? '新規登録' : 'ログイン'}
-                onPress={handleSubmit}
-                loading={loading}
-                style={styles.submitButton}
-              />
+                <View style={styles.form}>
+                  {isRegister && (
+                    <Input
+                      label="お名前"
+                      placeholder="たろう"
+                      value={displayName}
+                      onChangeText={setDisplayName}
+                      autoComplete="name"
+                    />
+                  )}
+                  <Input
+                    label="メールアドレス"
+                    placeholder="email@example.com"
+                    value={email}
+                    onChangeText={setEmail}
+                    keyboardType="email-address"
+                    autoComplete="email"
+                  />
+                  <Input
+                    label="パスワード"
+                    placeholder="8文字以上"
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry
+                    autoComplete={isRegister ? 'new-password' : 'current-password'}
+                  />
 
-              <Button
-                title={isRegister ? 'ログインはこちら' : '新規登録はこちら'}
-                onPress={() => {
-                  setErrorMsg('');
-                  setIsRegister(!isRegister);
-                }}
-                variant="ghost"
-              />
-            </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </LinearGradient>
-    </SafeAreaView>
+                  {errorMsg !== '' && (
+                    <View style={styles.errorBanner}>
+                      <Text style={styles.errorText}>{errorMsg}</Text>
+                    </View>
+                  )}
+
+                  <Button
+                    title={isRegister ? '新規登録' : 'ログイン'}
+                    onPress={handleSubmit}
+                    loading={loading}
+                    style={styles.primaryAction}
+                  />
+
+                  <Button
+                    title="← 戻る"
+                    onPress={() => {
+                      setErrorMsg('');
+                      setMode('welcome');
+                    }}
+                    variant="ghost"
+                  />
+                </View>
+              </>
+            )}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -225,38 +289,52 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  gradient: {
-    flex: 1,
-  },
   flex: {
     flex: 1,
   },
   scroll: {
     flexGrow: 1,
-    justifyContent: 'center',
-    padding: spacing.lg,
   },
-  header: {
-    alignItems: 'center',
-    marginBottom: spacing.xxl,
+  formPanel: {
+    marginTop: -spacing.xl,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xxl,
+    backgroundColor: colors.background,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
   },
-  logo: {
+  formTitle: {
+    fontFamily: 'NotoSansJP_300Light',
+    fontSize: 26,
+    color: colors.text,
+    letterSpacing: 3,
+    marginTop: spacing.lg,
+    marginBottom: spacing.xs,
+  },
+  formSubtitle: {
+    ...typography.body,
+    color: colors.textSecondary,
+    marginBottom: spacing.lg,
+    letterSpacing: 0.5,
+  },
+  logoDark: {
     fontFamily: 'NotoSansJP_300Light',
     fontSize: 48,
     color: colors.primary,
     letterSpacing: 12,
   },
-  tagline: {
-    ...typography.subtitle,
-    color: colors.textSecondary,
-    marginTop: spacing.sm,
-    letterSpacing: 2,
-  },
   form: {
     gap: spacing.md,
   },
-  submitButton: {
+  primaryAction: {
     marginTop: spacing.sm,
+  },
+  guestHint: {
+    ...typography.caption,
+    color: colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 20,
+    paddingHorizontal: spacing.sm,
   },
   errorBanner: {
     backgroundColor: colors.dislikeBg,
